@@ -1,22 +1,35 @@
 // Сборщик новостей и мемов автоспорта -> news.json. Нужен Node 18+. Запуск: node collect.mjs
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 const M = 'https://www.motorsport.com/rss/';
 const R = (sub, q) => `https://www.reddit.com/r/${sub}/search.rss?q=${q}&restrict_sr=1&sort=top&t=month`;
-// series: wec | imsa | f1 | gtwce | motogp | nascar | wrc ; без series — определяется по тексту
-const FEEDS = [
-  { src: 'Motorsport.com', url: M + 'f1/news/', series: 'f1' },
+
+// ===== НОВОСТИ: только эти источники =====
+// url  — известный RSS. home — официальный сайт: RSS ищется автоматически (смотри лог).
+// series: wec | imsa | f1 (F1 и F2) | gtwce | motogp | nascar | wrc ; без series — определяется по тексту
+const NEWS = [
   { src: 'Motorsport.com', url: M + 'wec/news/', series: 'wec' },
   { src: 'Motorsport.com', url: M + 'imsa/news/', series: 'imsa' },
-  { src: 'Motorsport.com', url: M + 'gt/news/', series: 'gtwce' },
+  { src: 'Motorsport.com', url: M + 'f1/news/', series: 'f1' },
   { src: 'Motorsport.com', url: M + 'motogp/news/', series: 'motogp' },
   { src: 'Motorsport.com', url: M + 'nascar-cup/news/', series: 'nascar' },
   { src: 'Motorsport.com', url: M + 'wrc/news/', series: 'wrc' },
   { src: 'Sportscar365', url: 'https://sportscar365.com/feed/' },
-  { src: 'The Race', url: 'https://the-race.com/feed/' },
-  { src: 'RaceFans', url: 'https://www.racefans.net/feed/', series: 'f1' },
   { src: 'Formula1.com', url: 'https://www.formula1.com/content/fom-website/en/latest/all.xml', series: 'f1' },
-  // мемы (Reddit)
+  { src: 'FIA WEC', home: 'https://www.fiawec.com/en', series: 'wec' },
+  { src: 'IMSA', home: 'https://www.imsa.com/news/', series: 'imsa' },
+  { src: 'FIA Formula 2', home: 'https://www.fiaformula2.com/', series: 'f1' },
+  { src: 'GT World Challenge Europe', home: 'https://gt-world-challenge-europe.com/', series: 'gtwce' },
+  { src: 'MotoGP', home: 'https://www.motogp.com/en/news', series: 'motogp' },
+  { src: 'NASCAR', home: 'https://www.nascar.com/news-media/', series: 'nascar' },
+  { src: 'WRC', home: 'https://www.wrc.com/en/news', series: 'wrc' },
+];
+// Принимаются статьи только с этих сайтов (всё остальное отбрасывается)
+const OFFICIAL = ['fiawec.com', 'imsa.com', 'formula1.com', 'fiaformula2.com', 'gt-world-challenge-europe.com', 'motogp.com', 'nascar.com', 'wrc.com'];
+const NEWS_HOSTS = [...OFFICIAL, 'motorsport.com', 'sportscar365.com'];
+
+// ===== МЕМЫ (Reddit) =====
+const MEMES = [
   { src: 'r/formuladank', url: 'https://www.reddit.com/r/formuladank/top/.rss?t=week', series: 'f1', kind: 'meme' },
   { src: 'r/MotoGP', url: R('MotoGP', 'meme'), series: 'motogp', kind: 'meme' },
   { src: 'r/NASCAR', url: R('NASCAR', 'meme'), series: 'nascar', kind: 'meme' },
@@ -24,8 +37,11 @@ const FEEDS = [
   { src: 'r/IMSA', url: R('IMSA', 'meme'), series: 'imsa', kind: 'meme' },
   { src: 'r/WRC', url: R('WRC', 'meme'), series: 'wrc', kind: 'meme' },
 ];
-const AGE = { news: 72 * 3600e3, meme: 14 * 864e5 };
-const LIMIT = 40;
+const MEME_HOSTS = ['reddit.com'];
+
+const AGE = { news: 10 * 864e5, meme: 14 * 864e5 };   // какие записи берём из лент
+const KEEP = { news: 14 * 864e5, meme: 30 * 864e5 };  // сколько хранить на сайте
+const TOP = { news: 12, meme: 20 };                   // сколько лучших записей оставлять на серию
 
 const strip = s => s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]*>/g, ' ')
   .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
@@ -40,7 +56,7 @@ function parse(xml, f) {
     return {
       title: strip(tag(b, 'title')), url: href || strip(tag(b, 'link')),
       ts: isNaN(d) ? Date.now() : d.getTime(),
-      sum: f.kind === 'meme' ? '' : strip(tag(b, 'description') || tag(b, 'summary')).slice(0, 180),
+      sum: f.kind === 'meme' ? '' : strip(tag(b, 'description') || tag(b, 'summary')).slice(0, 180), // коротко: авторские права
       src: f.src, kind: f.kind || 'news', series: f.series || null,
     };
   }).filter(i => i.title && /^https?:/.test(i.url));
@@ -53,33 +69,124 @@ const DETECT = [
 ];
 const detect = t => (DETECT.find(([, re]) => re.test(t)) || [])[0] || null;
 const HOT = /disqualif|banned|cancel|confirm|announce|breaking|crash|penalt|retire|suspend/i;
+const RUMOR = /rumou?r|reportedly|speculat|gossip|linked (with|to)|tipped|insider|sources? (say|claim|suggest)/i;
+// Малоинформативное: галереи, билеты, «где смотреть», опросы и т.п.
+const LOWVALUE = /\b(gallery|photos?|in pictures|podcast|quiz|poll|betting|odds|tickets?|where to watch|how to watch|live ?stream|live ?blog|wallpaper|merch|giveaway|sweepstakes)\b/i;
+
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const inList = (h, list) => list.some(d => h === d || h.endsWith('.' + d));
+const okHost = i => inList(host(i.url), i.kind === 'meme' ? MEME_HOSTS : NEWS_HOSTS);
+
+// Оценка качества: официальный источник, подтверждение другими изданиями, содержательность
+const score = i => {
+  let s = 0;
+  if (inList(host(i.url), OFFICIAL)) s += 2;
+  s += 3 * (i.also || []).length;
+  if ((i.sum || '').length >= 80) s += 1;
+  if (i.hot) s += 1;
+  if (i.rumor) s -= 2;
+  return s;
+};
 
 const words = t => new Set(t.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w.length > 3));
 const similar = (a, b) => {
   const A = words(a), B = words(b); if (!A.size || !B.size) return false;
   let n = 0; for (const w of A) if (B.has(w)) n++;
-  return n / (A.size + B.size - n) > 0.6;
+  return n / (A.size + B.size - n) > 0.5;
 };
 
-const results = await Promise.allSettled(FEEDS.map(async f => {
-  const r = await fetch(f.url, { headers: { 'User-Agent': 'motofeed/1.0 (personal news aggregator)' }, signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return parse(await r.text(), f);
-}));
-results.forEach((r, k) => console.log(r.status === 'fulfilled' ? 'OK  ' : 'FAIL', FEEDS[k].url, r.status === 'fulfilled' ? r.value.length : r.reason.message));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const get = (url, ua) => fetch(url, { headers: { 'User-Agent': ua, Accept: 'application/rss+xml, application/xml, text/xml, text/html, */*' }, signal: AbortSignal.timeout(15000) });
+const UA = 'motofeed/1.0 (personal news aggregator)';
+const COMMON = ['/feed/', '/rss', '/rss.xml', '/feed.xml', '/news/feed/', '/news/rss', '/en/rss', '/en/rss.xml', '/en/news/rss', '/rss/news'];
 
-const now = Date.now(), out = [], count = {};
-results.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
+// Новости: известный RSS либо автопоиск RSS на официальном сайте
+async function loadNews(f) {
+  const cand = f.url ? [f.url] : [];
+  if (f.home) {
+    try {
+      const r = await get(f.home, UA);
+      if (r.ok) {
+        const html = await r.text();
+        for (const m of html.matchAll(/<link[^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]*>/gi)) {
+          const h = (m[0].match(/href=["']([^"']+)["']/i) || [])[1];
+          if (h) cand.push(new URL(h, f.home).href);
+        }
+      }
+    } catch { /* сайт не открылся: пробуем типовые адреса */ }
+    COMMON.forEach(p => cand.push(new URL(p, f.home).href));
+  }
+  for (const u of [...new Set(cand)]) {
+    try {
+      const r = await get(u, UA);
+      if (!r.ok) continue;
+      const items = parse(await r.text(), f);
+      if (items.length) return { items, used: u };
+    } catch { /* следующий адрес */ }
+  }
+  throw new Error('RSS не найден');
+}
+
+// Мемы: Reddit, при 429 ждём и пробуем ещё раз
+async function loadMeme(f) {
+  for (let k = 0; k < 2; k++) {
+    const r = await get(f.url, 'web:racingnews:v1.0 (RSS reader)');
+    if (r.status === 429 && k === 0) { await sleep(8000); continue; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return { items: parse(await r.text(), f), used: f.url };
+  }
+}
+
+// <<COLLECT
+const results = [];
+const settled = await Promise.allSettled(NEWS.map(loadNews));
+settled.forEach((r, k) => results.push(r.status === 'fulfilled'
+  ? { status: 'fulfilled', value: r.value.items, label: NEWS[k].src + ' ' + r.value.used }
+  : { status: 'rejected', reason: r.reason, label: NEWS[k].src + ' ' + (NEWS[k].url || NEWS[k].home) }));
+for (const f of MEMES) { // мемы по одному, с паузой
+  await sleep(4000);
+  try { const r = await loadMeme(f); results.push({ status: 'fulfilled', value: r.items, label: f.src + ' ' + r.used }); }
+  catch (e) { results.push({ status: 'rejected', reason: e, label: f.src + ' ' + f.url }); }
+}
+results.forEach(r => console.log(r.status === 'fulfilled' ? 'OK  ' : 'FAIL', r.label, r.status === 'fulfilled' ? r.value.length : r.reason.message));
+// COLLECT>>
+
+// --- Накопление: берём только НОВОЕ, старое не теряем, файл меняем только если что-то изменилось ---
+let old = [];
+try { old = JSON.parse(await readFile('news.json', 'utf8')).items || []; } catch { /* первого файла ещё нет */ }
+const oldStr = JSON.stringify(old);
+const now = Date.now();
+
+const fresh = results.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
   .map(i => ({ ...i, series: i.series || detect(i.title + ' ' + i.sum) }))
-  .filter(i => i.series && now - i.ts < AGE[i.kind] && i.ts <= now + 3600e3)
-  .sort((a, b) => b.ts - a.ts)
-  .forEach(i => {
-    const key = i.series + i.kind;
-    if ((count[key] || 0) >= LIMIT) return;
-    if (out.some(o => o.series === i.series && o.kind === i.kind && similar(o.title, i.title))) return;
-    count[key] = (count[key] || 0) + 1;
-    out.push({ ...i, hot: i.kind === 'news' && HOT.test(i.title + ' ' + i.sum) });
-  });
+  .filter(i => i.series && okHost(i) && now - i.ts < AGE[i.kind] && i.ts <= now + 3600e3)
+  .filter(i => i.kind === 'meme' || (i.title.length >= 25 && !LOWVALUE.test(i.title)));
 
-await writeFile('news.json', JSON.stringify({ updated: now, items: out }));
-console.log('items:', out.length, count);
+const merged = old.filter(i => okHost(i) && now - i.ts < KEEP[i.kind]); // записи с неразрешённых сайтов из старого файла тоже убираем
+let added = 0;
+fresh.sort((a, b) => b.ts - a.ts).forEach(i => {
+  if (merged.some(o => o.url === i.url)) return; // уже есть
+  const twin = merged.find(o => o.series === i.series && o.kind === i.kind && similar(o.title, i.title));
+  if (twin) { // та же новость из другого источника: не повторяем, а отмечаем
+    if (twin.src !== i.src && !(twin.also || []).includes(i.src)) twin.also = [...(twin.also || []), i.src];
+    return;
+  }
+  merged.push({ ...i, hot: i.kind === 'news' && HOT.test(i.title + ' ' + i.sum), rumor: i.kind === 'news' && RUMOR.test(i.title + ' ' + i.sum) });
+  added++;
+});
+
+// Оставляем только лучшие записи по каждой серии и разделу, потом сортируем по дате
+const groups = {};
+merged.forEach(i => { (groups[i.series + i.kind] ||= []).push(i); });
+const count = {};
+const out = Object.entries(groups).flatMap(([k, g]) => {
+  const best = g.sort((a, b) => (score(b) - score(a)) || (b.ts - a.ts)).slice(0, TOP[g[0].kind]);
+  count[k] = best.length; return best;
+}).sort((a, b) => b.ts - a.ts);
+
+if (JSON.stringify(out) === oldStr) {
+  console.log('Новых новостей нет, news.json не меняю.');
+} else {
+  await writeFile('news.json', JSON.stringify({ updated: now, items: out }));
+  console.log('Добавлено новых:', added, '| всего на сайте:', out.length, count);
+}
