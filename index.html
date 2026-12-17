@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -52,6 +53,8 @@ h1 i{font-style:italic;color:var(--red)}
 .card a{color:var(--fg);text-decoration:none;font-size:19px;font-weight:800;line-height:1.3}
 .card a:hover{color:var(--red)}
 .sum{color:var(--mut);font-size:15px;margin-top:6px;font-weight:500}
+.rumor{border:1.5px dashed var(--mut);color:var(--mut);border-radius:4px;padding:1px 7px;font-weight:700}
+.also{color:var(--mut);font-size:13px;margin-top:6px;font-weight:600}
 .ev{grid-template-columns:66px 1fr;box-shadow:inset 6px 0 0 var(--red),inset 0 1px 0 var(--hi),0 12px 32px -14px var(--shadow)}
 .date{text-align:center;background:var(--red);color:#fff;border-radius:10px;padding:6px 0;height:max-content;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
 .date b{display:block;font-size:26px;font-weight:900;line-height:1.1}
@@ -61,6 +64,25 @@ h1 i{font-style:italic;color:var(--red)}
 .chip{display:inline-block;margin-top:8px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border:1.5px solid var(--mut);border-radius:999px;padding:2px 10px;color:var(--mut)}
 .chip.live{background:var(--red);border-color:var(--red);color:#fff;animation:pulse2 1.6s ease-in-out infinite}
 @keyframes pulse2{50%{box-shadow:0 0 0 5px rgba(216,32,44,.3)}}
+.hero2{border-radius:18px;padding:16px 20px;margin-bottom:10px}
+.sy{font-size:30px;font-weight:900;font-style:italic;text-transform:uppercase;line-height:1.1}
+.sub2{color:var(--mut);font-weight:600;font-size:14px}
+.pic{width:100%;border-radius:14px;margin:4px 0 6px;display:block}
+.credit{color:var(--mut);font-size:13px;margin:4px 0 10px;font-weight:500}
+.champ{border-radius:18px;padding:14px 20px;margin-bottom:10px;box-shadow:inset 6px 0 0 var(--red),inset 0 1px 0 var(--hi),0 12px 32px -14px var(--shadow)}
+.champ p{margin:6px 0 0;font-size:15px;font-weight:600}
+.h3{font-weight:800;font-size:16px;margin:0 0 4px}
+.tbox{border-radius:18px;padding:12px 16px;margin-bottom:10px;overflow-x:auto}
+.tb{width:100%;border-collapse:collapse;font-size:14px}
+.tb th{text-align:left;color:var(--mut);font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:6px 8px}
+.tb td{padding:6px 8px;border-top:1px solid var(--line)}
+.tb tr.first td{font-weight:800}
+.past{opacity:.82}
+a.card{color:inherit;text-decoration:none;cursor:pointer}
+.chip{margin-right:6px}
+.chip.lnk{border-color:var(--red);color:var(--red)}
+.srcl{display:inline-block;color:var(--mut);font-size:13px;font-weight:600;margin:2px 0 10px}
+.srcl:hover{color:var(--red)}
 .empty{padding:50px 20px;text-align:center;color:var(--mut);border-radius:18px;font-size:14px;font-weight:600}
 @media(max-width:560px){.card:not(.ev){grid-template-columns:1fr;gap:3px}.time{padding:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -117,7 +139,7 @@ size();if(!still)requestAnimationFrame(loop);
 
 (function(){
 var SERIES=[['wec','WEC'],['imsa','IMSA'],['f1','F1 / F2'],['gtwce','GTWC Europe'],['motogp','MotoGP'],['nascar','NASCAR'],['wrc','WRC']];
-var VIEWS=[['news','Новости'],['events','События'],['meme','Мемы']];
+var VIEWS=[['news','Новости'],['calendar','Календарь']];
 var MON=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
 var D=Date.parse('2026-07-26');
 var G='https://www.gpfans.com/en/f1-news/1088439/f1-news-today-lewis-hamilton-boss-admits-mistakes-max-verstappen-offered-new-deal/';
@@ -129,45 +151,24 @@ var DEMO=[
 {title:'Одна из команд, по слухам, готова предложить Сайнсу около £26 млн',url:G,ts:D,src:'GPFans',series:'f1',kind:'news'},
 {title:'Aston Martin получит прирост от нового апгрейда Honda',url:G,ts:D,src:'GPFans',series:'f1',kind:'news'}
 ];
-var DEMO_EV=[
-{series:'f1',name:'Гран-при Катара (F1)',place:'Лусаил, Катар',start:'2026-11-27',end:'2026-11-29'},
-{series:'f1',name:'Гран-при Абу-Даби (F1 + F2, финал сезона)',place:'Яс Марина, Абу-Даби',start:'2026-12-03',end:'2026-12-06'}
-];
-var items=DEMO,events=DEMO_EV,live=false,ser='f1',view='news';
+var items=DEMO,cal=null,live=false,ser='f1',view='news',stab='next';
 var $=function(i){return document.getElementById(i)};
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 function p2(n){return ('0'+n).slice(-2)}
 function dayKey(ts){var d=new Date(ts);return p2(d.getDate())+'.'+p2(d.getMonth()+1)+'.'+d.getFullYear()}
 function dayLabel(ts){var k=dayKey(ts);if(k===dayKey(Date.now()))return 'Сегодня';if(k===dayKey(Date.now()-864e5))return 'Вчера';return k}
 function ago(ts){var m=Math.round((Date.now()-ts)/6e4);if(m<1)return 'сейчас';if(m<60)return m+' мин';var h=Math.round(m/60);if(h<24)return h+' ч';var d=new Date(ts);return p2(d.getHours())+':'+p2(d.getMinutes())}
-function upcoming(){var t=new Date();t.setHours(0,0,0,0);return events.filter(function(e){return e.series===ser&&Date.parse(e.end)+864e5>t.getTime()}).sort(function(a,b){return Date.parse(a.start)-Date.parse(b.start)})}
-function count(v){return v==='events'?upcoming().length:items.filter(function(i){return i.series===ser&&i.kind===v}).length}
+function count(v){return items.filter(function(i){return i.series===ser&&i.kind===v}).length}
 function tabs(){
   var s=$('series');s.innerHTML='';
   SERIES.forEach(function(x){var b=el('button','st glass'+(ser===x[0]?' on':''),x[1]);b.onclick=function(){ser=x[0];tabs();draw()};s.appendChild(b)});
   var v=$('views');v.innerHTML='';
-  VIEWS.forEach(function(x){var b=el('button','vw'+(view===x[0]?' on':''),x[1]);b.appendChild(el('small',null,count(x[0])));b.onclick=function(){view=x[0];tabs();draw()};v.appendChild(b)});
+  VIEWS.forEach(function(x){var b=el('button','vw'+(view===x[0]?' on':''),x[1]);if(x[0]==='news')b.appendChild(el('small',null,count('news')));b.onclick=function(){view=x[0];tabs();draw()};v.appendChild(b)});
 }
 function empty(L,t){L.appendChild(el('div','empty glass',t))}
 function draw(){
   var L=$('list');L.innerHTML='';
-  if(view==='events'){
-    var ev=upcoming();
-    if(!ev.length){empty(L,'Ближайших уикендов пока нет в календаре. Добавьте их в events.json.');return}
-    var now=Date.now();
-    ev.forEach(function(e,k){
-      var s=new Date(e.start),en=new Date(e.end),card=el('div','card glass ev');card.style.animationDelay=k*60+'ms';
-      var d=el('div','date mono');d.appendChild(el('b',null,String(s.getDate())));d.appendChild(el('span',null,MON[s.getMonth()]));card.appendChild(d);
-      var c=el('div');c.appendChild(el('div','evt',e.name));
-      var range=(s.getTime()===en.getTime())?p2(s.getDate())+' '+MON[s.getMonth()]:p2(s.getDate())+' '+MON[s.getMonth()]+' – '+p2(en.getDate())+' '+MON[en.getMonth()];
-      c.appendChild(el('div','pl',range+(e.place?' · '+e.place:'')));
-      var days=Math.ceil((s.getTime()-now)/864e5),chip;
-      if(now>=s.getTime()&&now<en.getTime()+864e5)chip=el('span','chip live','Идёт сейчас');
-      else chip=el('span','chip',days<=1?'Завтра':'Через '+days+' дн.');
-      c.appendChild(chip);card.appendChild(c);L.appendChild(card);
-    });
-    return;
-  }
+  if(view==='calendar'){drawCal(L);return}
   var r=items.filter(function(i){return i.series===ser&&i.kind===view});
   if(!r.length){empty(L,view==='meme'?'Мемов пока нет. Они появятся после запуска сборщика.':'Новостей пока нет. Они появятся после запуска сборщика.');return}
   var last='',n=0;
@@ -176,13 +177,62 @@ function draw(){
     var card=el('div','card glass'+(i.hot?' hot':''));card.style.animationDelay=Math.min(n++,12)*45+'ms';card.appendChild(el('div','time mono',ago(i.ts)));
     var c=el('div'),h=el('div','head mono');
     if(i.hot)h.appendChild(el('span','fire','ВАЖНО'));
+    if(i.rumor)h.appendChild(el('span','rumor','СЛУХ'));
     h.appendChild(el('span',null,i.src));c.appendChild(h);
     var a=el('a',null,i.title);
     if(/^https:\/\//.test(i.url)){a.href=i.url;a.target='_blank';a.rel='noopener'}
     c.appendChild(a);if(i.sum)c.appendChild(el('div','sum',i.sum));
+    if(i.also&&i.also.length)c.appendChild(el('div','also','Также пишут: '+i.also.join(', ')));
     card.appendChild(c);L.appendChild(card);
   });
 }
+
+/* ---- Календарь: сам решает, что показать, по датам из calendar.json ---- */
+function fmt(a,b){var x=new Date(a),y=new Date(b||a);if(x.getTime()===y.getTime())return x.getDate()+' '+MON[x.getMonth()];return x.getMonth()===y.getMonth()?x.getDate()+'–'+y.getDate()+' '+MON[x.getMonth()]:x.getDate()+' '+MON[x.getMonth()]+' – '+y.getDate()+' '+MON[y.getMonth()]}
+function sEnd(o){var e=o.end?Date.parse(o.end):0;(o.events||[]).forEach(function(v){e=Math.max(e,Date.parse(v[3]))});return e}
+function info(all,T){
+  var list=Object.keys(all||{}).sort().map(function(y){var o=all[y];o.year=y;return o});
+  var st=list.filter(function(o){return Date.parse(o.from)<=T}),cur=st[st.length-1],nxt=list.filter(function(o){return Date.parse(o.from)>T})[0];
+  if(!cur)return {mode:'none',next:nxt};
+  if(sEnd(cur)+864e5>T)return {mode:'current',cur:cur};
+  return {mode:'inter',past:cur,next:nxt};
+}
+function evRow(L,v,test){
+  var s=new Date(v[2]),card=el(v[5]?'a':'div','card glass ev'+(Date.parse(v[3])+864e5<Date.now()?' past':'')),d=el('div','date mono');
+  d.appendChild(el('b',null,String(s.getDate())));d.appendChild(el('span',null,MON[s.getMonth()]));card.appendChild(d);
+  var c=el('div');c.appendChild(el('div','evt',(test?'Тесты: ':'')+v[0]));c.appendChild(el('div','pl',fmt(v[2],v[3])+(v[1]?' · '+v[1]:'')));
+  if(v[4]==='S')c.appendChild(el('span','chip','Спринт'));
+  if(v[5]){card.href=v[5];card.target='_blank';card.rel='noopener';c.appendChild(el('span','chip lnk','Страница этапа ↗'))}
+  card.appendChild(c);L.appendChild(card)}
+function table(L,t){
+  var box=el('div','tbox glass');box.appendChild(el('div','h3',t[0]));var tb=el('table','tb'),tr=el('tr');
+  t[1].forEach(function(h){tr.appendChild(el('th',null,h))});tb.appendChild(tr);
+  t[2].forEach(function(r,k){var q=el('tr',k===0?'first':'');r.forEach(function(c){q.appendChild(el('td',null,String(c)))});tb.appendChild(q)});
+  box.appendChild(tb);L.appendChild(box)}
+function showSeason(L,o,past){
+  var h=el('div','hero2 glass');h.appendChild(el('div','sy','Сезон '+o.year));
+  h.appendChild(el('div','sub2',past?'Сезон завершён':'Календарь сезона'));L.appendChild(h);
+  if(o.image){var im=el('img','pic');im.src=o.image;im.alt='';im.loading='lazy';im.referrerPolicy='no-referrer';im.onerror=function(){im.remove();if(cr)cr.remove()};L.appendChild(im);
+    var cr=o.credit?el('div','credit',o.credit):null;if(cr)L.appendChild(cr)}
+  if(past&&o.champion){var b=el('div','champ glass');b.appendChild(el('div','h3','Итоги сезона'));o.champion.forEach(function(t){b.appendChild(el('p',null,t))});L.appendChild(b)}
+  if(past&&o.standings)o.standings.forEach(function(t){table(L,t)});
+  else if(past)L.appendChild(el('div','credit','Таблицы очков пока не загружены.'));
+  (o.tests||[]).forEach(function(v){evRow(L,v,true)});
+  (o.events||[]).forEach(function(v){evRow(L,v,false)});
+  if(o.note)L.appendChild(el('div','credit',o.note));
+  if(o.source){var a=el('a','srcl','Источник: '+(o.sourceName||o.source));a.href=o.source;a.target='_blank';a.rel='noopener';L.appendChild(a)}}
+function drawCal(L){
+  var s=cal&&cal.series&&cal.series[ser];
+  if(!s){empty(L,cal?'Данные календаря для этой серии пока не загружены.':'Календарь не загружен.');return}
+  var i=info(s.seasons,Date.now());
+  if(i.mode==='current'){showSeason(L,i.cur,false);return}
+  if(i.mode==='none'){if(i.next)showSeason(L,i.next,false);else empty(L,'Календаря пока нет.');return}
+  var bar=el('div','views glass');
+  [['next','Следующий сезон'],['past','Прошедший сезон']].forEach(function(x){var b=el('button','vw'+(stab===x[0]?' on':''),x[1]);b.onclick=function(){stab=x[0];draw()};bar.appendChild(b)});
+  L.appendChild(bar);
+  if(stab==='past')showSeason(L,i.past,true);
+  else if(i.next)showSeason(L,i.next,false);
+  else empty(L,'Календарь следующего сезона пока не опубликован.')}
 setInterval(function(){$('clock').textContent=new Date().toISOString().slice(11,19)+' UTC'},1000);
 function mode(){var m=$('mode');m.textContent=live?'LIVE':'DEMO · старые данные';m.className='plate'+(live?'':' demo')}
 tabs();draw();mode();
@@ -191,9 +241,7 @@ fetch('news.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r
   $('sync').textContent='обновлено '+new Date(j.updated).toISOString().slice(5,16).replace('T',' ')+' UTC';
   tabs();draw();mode();
 }).catch(function(){});
-fetch('events.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){
-  if(j.events){events=j.events;tabs();draw()}
-}).catch(function(){});
+fetch('calendar.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){cal=j;draw()}).catch(function(){});
 })();
 </script>
 </body>
