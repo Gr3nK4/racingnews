@@ -137,7 +137,7 @@ size();if(!still)requestAnimationFrame(loop);
 })();
 
 (function(){
-var SERIES=[['wec','WEC'],['imsa','IMSA'],['f1','F1 / F2'],['gtwce','GTWC Europe'],['motogp','MotoGP'],['nascar','NASCAR'],['wrc','WRC']];
+var SERIES=[['wec','WEC'],['imsa','IMSA'],['f1','F1 / F2'],['gtwce','GTWC Europe'],['dtm','DTM'],['motogp','MotoGP'],['nascar','NASCAR'],['wrc','WRC']];
 var VIEWS=[['news','Новости'],['calendar','Календарь']];
 var MON=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
 var D=Date.parse('2026-07-26');
@@ -157,7 +157,9 @@ function p2(n){return ('0'+n).slice(-2)}
 function dayKey(ts){var d=new Date(ts);return p2(d.getDate())+'.'+p2(d.getMonth()+1)+'.'+d.getFullYear()}
 function dayLabel(ts){var k=dayKey(ts);if(k===dayKey(Date.now()))return 'Сегодня';if(k===dayKey(Date.now()-864e5))return 'Вчера';return k}
 function ago(ts){var m=Math.round((Date.now()-ts)/6e4);if(m<1)return 'сейчас';if(m<60)return m+' мин';var h=Math.round(m/60);if(h<24)return h+' ч';var d=new Date(ts);return p2(d.getHours())+':'+p2(d.getMinutes())}
-function count(v){return items.filter(function(i){return i.series===ser&&i.kind===v}).length}
+// Новости: показываем неделю назад от самой свежей новости этой серии
+function newsList(){var r=items.filter(function(i){return i.series===ser&&i.kind==='news'}),mx=0;r.forEach(function(i){if(i.ts>mx)mx=i.ts});return r.filter(function(i){return i.ts>=mx-6048e5})}
+function count(v){return newsList().length}
 function tabs(){
   var s=$('series');s.innerHTML='';
   SERIES.forEach(function(x){var b=el('button','st glass'+(ser===x[0]?' on':''),x[1]);b.onclick=function(){ser=x[0];tabs();draw()};s.appendChild(b)});
@@ -168,7 +170,7 @@ function empty(L,t){L.appendChild(el('div','empty glass',t))}
 function draw(){
   var L=$('list');L.innerHTML='';
   if(view==='calendar'){drawCal(L);return}
-  var r=items.filter(function(i){return i.series===ser&&i.kind===view});
+  var r=newsList();
   if(!r.length){empty(L,view==='meme'?'Мемов пока нет. Они появятся после запуска сборщика.':'Новостей пока нет. Они появятся после запуска сборщика.');return}
   var last='',n=0;
   r.forEach(function(i){

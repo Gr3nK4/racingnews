@@ -6,7 +6,7 @@ const R = (sub, q) => `https://www.reddit.com/r/${sub}/search.rss?q=${q}&restric
 
 // ===== НОВОСТИ: только эти источники =====
 // url  — известный RSS. home — официальный сайт: RSS ищется автоматически (смотри лог).
-// series: wec | imsa | f1 (F1 и F2) | gtwce | motogp | nascar | wrc ; без series — определяется по тексту
+// series: wec | imsa | f1 (F1 и F2) | gtwce | dtm | motogp | nascar | wrc ; без series — определяется по тексту
 const NEWS = [
   { src: 'Motorsport.com', url: M + 'wec/news/', series: 'wec' },
   { src: 'Motorsport.com', url: M + 'imsa/news/', series: 'imsa' },
@@ -14,6 +14,7 @@ const NEWS = [
   { src: 'Motorsport.com', url: M + 'motogp/news/', series: 'motogp' },
   { src: 'Motorsport.com', url: M + 'nascar-cup/news/', series: 'nascar' },
   { src: 'Motorsport.com', url: M + 'wrc/news/', series: 'wrc' },
+  { src: 'Motorsport.com', url: M + 'dtm/news/', home: 'https://www.motorsport.com/dtm/', series: 'dtm', scrape: true },
   { src: 'Sportscar365', url: 'https://sportscar365.com/feed/' },
   { src: 'Formula1.com', url: 'https://www.formula1.com/content/fom-website/en/latest/all.xml', series: 'f1' },
   { src: 'FIA WEC', home: 'https://www.fiawec.com/en', series: 'wec' },
@@ -23,9 +24,10 @@ const NEWS = [
   { src: 'MotoGP', home: 'https://www.motogp.com/en/news', series: 'motogp' },
   { src: 'NASCAR', home: 'https://www.nascar.com/news-media/', series: 'nascar' },
   { src: 'WRC', home: 'https://www.wrc.com/en/news', series: 'wrc' },
+  { src: 'DTM', home: 'https://dtm.com/en/news/dtm', series: 'dtm', scrape: true },
 ];
 // Принимаются статьи только с этих сайтов (всё остальное отбрасывается)
-const OFFICIAL = ['fiawec.com', 'imsa.com', 'formula1.com', 'fiaformula2.com', 'gt-world-challenge-europe.com', 'motogp.com', 'nascar.com', 'wrc.com'];
+const OFFICIAL = ['fiawec.com', 'imsa.com', 'formula1.com', 'fiaformula2.com', 'gt-world-challenge-europe.com', 'motogp.com', 'nascar.com', 'wrc.com', 'dtm.com'];
 const NEWS_HOSTS = [...OFFICIAL, 'motorsport.com', 'sportscar365.com'];
 
 // ===== МЕМЫ (Reddit) =====
@@ -39,8 +41,8 @@ const MEMES = [
 ];
 const MEME_HOSTS = ['reddit.com'];
 
-const AGE = { news: 10 * 864e5, meme: 14 * 864e5 };   // какие записи берём из лент
-const KEEP = { news: 14 * 864e5, meme: 30 * 864e5 };  // сколько хранить на сайте
+const AGE = { news: 45 * 864e5, meme: 14 * 864e5 };   // какие записи берём из лент (на сайте потом остаётся неделя от самой свежей)
+const KEEP = { news: 45 * 864e5, meme: 30 * 864e5 };  // сколько хранить в файле
 const TOP = { news: 12, meme: 20 };                   // сколько лучших записей оставлять на серию
 
 const strip = s => s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]*>/g, ' ')
@@ -64,7 +66,7 @@ function parse(xml, f) {
 
 const DETECT = [
   ['wec', /\bwec\b|le mans|hypercar/i], ['imsa', /imsa|daytona|sebring|petit le mans/i],
-  ['gtwce', /gt world challenge|\bgtwc\b|spa 24|endurance cup/i], ['motogp', /motogp|moto2|moto3/i],
+  ['gtwce', /gt world challenge|\bgtwc\b|spa 24|endurance cup/i], ['dtm', /\bdtm\b|deutsche tourenwagen/i], ['motogp', /motogp|moto2|moto3/i],
   ['nascar', /nascar/i], ['wrc', /\bwrc\b|rally/i], ['f1', /formula 1|formula one|\bf1\b|\bf2\b|formula 2/i],
 ];
 const detect = t => (DETECT.find(([, re]) => re.test(t)) || [])[0] || null;
@@ -100,6 +102,35 @@ const get = (url, ua) => fetch(url, { headers: { 'User-Agent': ua, Accept: 'appl
 const UA = 'motofeed/1.0 (personal news aggregator)';
 const COMMON = ['/feed/', '/rss', '/rss.xml', '/feed.xml', '/news/feed/', '/news/rss', '/en/rss', '/en/rss.xml', '/en/news/rss', '/rss/news'];
 
+// Запасной вариант, если у сайта нет RSS: берём ссылки на статьи прямо со страницы новостей.
+// Дату ищем рядом со ссылкой, а если её нет, считаем датой момент, когда ссылка впервые попала к нам.
+async function scrapePage(f) {
+  const r = await get(f.home, UA);
+  if (!r.ok) return [];
+  const html = await r.text(), base = new URL(f.home), seen = new Set(), out = [];
+  const same = h => h.replace(/^www\./, '');
+  for (const m of html.matchAll(/<a\s[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    let url; try { url = new URL(m[1], base); } catch { continue; }
+    if (same(url.hostname) !== same(base.hostname)) continue;
+    if (!/\/news\//i.test(url.pathname) || url.pathname.replace(/\/$/, '') === base.pathname.replace(/\/$/, '')) continue;
+    const title = strip(m[2]);
+    if (title.length < 25 || title.length > 220 || seen.has(url.href)) continue;
+    seen.add(url.href);
+    // ближайшая к ссылке дата (до или после неё)
+    const from = Math.max(0, m.index - 300), end = m.index + m[0].length;
+    const zone = html.slice(from, end + 300);
+    let best = null;
+    for (const dm of zone.matchAll(/(\d{4})-(\d{2})-(\d{2})|(\d{1,2})\.(\d{1,2})\.(\d{4})/g)) {
+      const pos = from + dm.index, dist = pos < m.index ? m.index - pos : Math.max(0, pos - end);
+      const t = dm[1] ? new Date(`${dm[1]}-${dm[2]}-${dm[3]}`) : new Date(`${dm[6]}-${dm[5].padStart(2, '0')}-${dm[4].padStart(2, '0')}`);
+      if (!isNaN(t) && (!best || dist < best.dist)) best = { dist, t };
+    }
+    const d = best ? best.t : null;
+    out.push({ title, url: url.href, ts: d && !isNaN(d) ? d.getTime() : Date.now(), sum: '', src: f.src, kind: 'news', series: f.series || null });
+  }
+  return out.slice(0, 30);
+}
+
 // Новости: известный RSS либо автопоиск RSS на официальном сайте
 async function loadNews(f) {
   const cand = f.url ? [f.url] : [];
@@ -123,6 +154,9 @@ async function loadNews(f) {
       const items = parse(await r.text(), f);
       if (items.length) return { items, used: u };
     } catch { /* следующий адрес */ }
+  }
+  if (f.scrape && f.home) {
+    try { const items = await scrapePage(f); if (items.length) return { items, used: f.home + ' (страница, без RSS)' }; } catch { /* не открылась */ }
   }
   throw new Error('RSS не найден');
 }
@@ -175,9 +209,14 @@ fresh.sort((a, b) => b.ts - a.ts).forEach(i => {
   added++;
 });
 
+// Новости: оставляем только неделю назад от самой свежей новости каждой серии
+const newest = {};
+merged.forEach(i => { if (i.kind === 'news') newest[i.series] = Math.max(newest[i.series] || 0, i.ts); });
+const windowed = merged.filter(i => i.kind !== 'news' || i.ts >= newest[i.series] - 7 * 864e5);
+
 // Оставляем только лучшие записи по каждой серии и разделу, потом сортируем по дате
 const groups = {};
-merged.forEach(i => { (groups[i.series + i.kind] ||= []).push(i); });
+windowed.forEach(i => { (groups[i.series + i.kind] ||= []).push(i); });
 const count = {};
 const out = Object.entries(groups).flatMap(([k, g]) => {
   const best = g.sort((a, b) => (score(b) - score(a)) || (b.ts - a.ts)).slice(0, TOP[g[0].kind]);
