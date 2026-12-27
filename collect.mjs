@@ -185,6 +185,69 @@ for (const f of MEMES) { // мемы по одному, с паузой
 results.forEach(r => console.log(r.status === 'fulfilled' ? 'OK  ' : 'FAIL', r.label, r.status === 'fulfilled' ? r.value.length : r.reason.message));
 // COLLECT>>
 
+// ===== Перевод заголовков и описаний новостей (английский -> русский и украинский) =====
+// Если в GitHub добавлен секрет ANTHROPIC_API_KEY, переводит Claude (лучшее качество).
+// Без ключа используется бесплатный запасной переводчик (качество ниже, возможны сбои).
+const TR_LANGS = ['ru', 'uk'];
+async function translateClaude(list) {
+  const prompt = 'Translate these motorsport news headlines and short summaries from English into Russian and Ukrainian. '
+    + 'Be accurate and natural. Keep names of people, teams, circuits, series (WEC, IMSA, F1, MotoGP, NASCAR, WRC, DTM, GT World Challenge) and car models in Latin script where that is the usual practice; keep numbers and dates unchanged. '
+    + 'If a summary is empty, return an empty string for it. Return ONLY a JSON array, no commentary: '
+    + '[{"id":0,"ru":{"title":"...","sum":"..."},"uk":{"title":"...","sum":"..."}}]. Input: ' + JSON.stringify(list);
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: process.env.TRANSLATE_MODEL || 'claude-haiku-5-5', max_tokens: 8000, messages: [{ role: 'user', content: prompt }] }),
+    signal: AbortSignal.timeout(90000),
+  });
+  if (!r.ok) throw new Error('Claude API HTTP ' + r.status);
+  const j = await r.json();
+  const txt = (j.content || []).map(b => b.text || '').join('').replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '').trim();
+  const out = new Map();
+  for (const a of JSON.parse(txt)) if (a && typeof a.id === 'number') out.set(a.id, { ru: a.ru, uk: a.uk });
+  return out;
+}
+async function freeTranslate(text, tl) {
+  if (!text) return '';
+  const u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=' + tl + '&dt=t&q=' + encodeURIComponent(text);
+  const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('переводчик HTTP ' + r.status);
+  const j = await r.json();
+  return (j[0] || []).map(x => x[0]).join('');
+}
+async function translateFree(list) {
+  const out = new Map();
+  for (const it of list) {
+    const o = {};
+    for (const l of TR_LANGS) { o[l] = { title: await freeTranslate(it.title, l), sum: await freeTranslate(it.sum, l) }; await sleep(250); }
+    out.set(it.id, o);
+  }
+  return out;
+}
+// Переводим только то, чего ещё нет: уже переведённое хранится в news.json и не тратится повторно
+async function addTranslations(items) {
+  const todo = items.filter(i => i.kind === 'news' && !(i.tr && i.tr.ru && i.tr.uk));
+  if (!todo.length) return 0;
+  const useClaude = !!process.env.ANTHROPIC_API_KEY;
+  let done = 0;
+  for (let k = 0; k < todo.length; k += 15) {
+    const chunk = todo.slice(k, k + 15);
+    const list = chunk.map((it, n) => ({ id: n, title: it.title, sum: it.sum || '' }));
+    let res;
+    try { res = useClaude ? await translateClaude(list) : await translateFree(list); }
+    catch (e) { console.log('Перевод не удался:', e.message); break; }
+    chunk.forEach((it, n) => {
+      const t = res.get(n);
+      if (t && t.ru && t.uk && t.ru.title && t.uk.title) {
+        it.tr = { ru: { title: String(t.ru.title), sum: String(t.ru.sum || '') }, uk: { title: String(t.uk.title), sum: String(t.uk.sum || '') } };
+        done++;
+      }
+    });
+  }
+  console.log('Переведено записей:', done, 'из', todo.length, useClaude ? '(Claude)' : '(бесплатный переводчик)');
+  return done;
+}
+
 // --- Накопление: берём только НОВОЕ, старое не теряем, файл меняем только если что-то изменилось ---
 let old = [];
 try { old = JSON.parse(await readFile('news.json', 'utf8')).items || []; } catch { /* первого файла ещё нет */ }
@@ -222,6 +285,8 @@ const out = Object.entries(groups).flatMap(([k, g]) => {
   const best = g.sort((a, b) => (score(b) - score(a)) || (b.ts - a.ts)).slice(0, TOP[g[0].kind]);
   count[k] = best.length; return best;
 }).sort((a, b) => b.ts - a.ts);
+
+await addTranslations(out);
 
 if (JSON.stringify(out) === oldStr) {
   console.log('Новых новостей нет, news.json не меняю.');

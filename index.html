@@ -159,10 +159,11 @@ var items=DEMO,calAll={},upd=0,live=false,ser='f1',view='news',stab='next';
 var $=function(i){return document.getElementById(i)};
 function pickLang(){
   try{var s=localStorage.getItem('lang');if(s&&I18[s])return s}catch(e){}
-  var n=((navigator.language||'en')+'').slice(0,2).toLowerCase();
-  return n==='uk'?'uk':n==='ru'?'ru':'en';
+  return 'en'; // по умолчанию английский, выбор пользователя запоминается
 }
 function t(k){return I18[lang][k]}
+function ntitle(i){return lang!=='en'&&i.tr&&i.tr[lang]&&i.tr[lang].title?i.tr[lang].title:tx(i.title)}
+function nsum(i){return lang!=='en'&&i.tr&&i.tr[lang]&&i.tr[lang].title?(i.tr[lang].sum||''):i.sum}
 function tx(v){return v&&typeof v==='object'?(v[lang]||v.ru||v.en):v}
 function el(c,cl,x){var e=document.createElement(c);if(cl)e.className=cl;if(x!=null)e.textContent=x;return e}
 function p2(n){return ('0'+n).slice(-2)}
@@ -197,9 +198,9 @@ function draw(){
     if(i.hot)h.appendChild(el('span','fire',t('hot')));
     if(i.rumor)h.appendChild(el('span','rumor',t('rumor')));
     h.appendChild(el('span',null,i.src));c.appendChild(h);
-    var a=el('a',null,tx(i.title));
+    var a=el('a',null,ntitle(i));
     if(/^https:\/\//.test(i.url)){a.href=i.url;a.target='_blank';a.rel='noopener'}
-    c.appendChild(a);if(i.sum)c.appendChild(el('div','sum',i.sum));
+    c.appendChild(a);if(nsum(i))c.appendChild(el('div','sum',nsum(i)));
     if(i.also&&i.also.length)c.appendChild(el('div','also',t('also')+i.also.join(', ')));
     card.appendChild(c);L.appendChild(card);
   });
